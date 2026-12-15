@@ -1,0 +1,61 @@
+name: Render profile README
+
+# Run by hand after `gh variable set FACTS`. It only fills {{key}} placeholders:
+# every number is computed outside and stored in the FACTS variable (flat JSON).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: render
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Fails, and keeps the old profile branch, if a key is missing or a {{ is left.
+      - name: Fill the template
+        env:
+          FACTS: ${{ vars.FACTS }}
+        run: |
+          mkdir out
+          cp -r assets out/assets
+          python3 - <<'PY'
+          import json, os, re, sys
+
+          facts = json.loads(os.environ["FACTS"] or "{}")
+          template = open("README.template.md", encoding="utf-8").read()
+          missing = []
+
+          def fill(match):
+              key = match.group(1)
+              if key not in facts:
+                  missing.append(key)
+                  return match.group(0)
+              return str(facts[key])
+
+          readme = re.sub(r"\{\{\s*([\w.]+)\s*\}\}", fill, template)
+          if missing:
+              sys.exit(f"Missing keys in FACTS: {', '.join(sorted(set(missing)))}")
+          if "{{" in readme:
+              sys.exit("A {{ is left in the README")
+          open("out/README.md", "w", encoding="utf-8").write(readme)
+          PY
+
+      # The profile branch keeps a single commit, so number changes add no history.
+      - name: Publish to the profile branch
+        working-directory: out
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init --quiet --initial-branch=profile
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .
+          git commit --quiet --message "docs: render profile README"
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" profile
