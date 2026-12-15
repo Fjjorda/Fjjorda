@@ -24,7 +24,6 @@ jobs:
           FACTS: ${{ vars.FACTS }}
         run: |
           mkdir out
-          cp -r assets out/assets
           python3 - <<'PY'
           import json, os, re, sys
 
